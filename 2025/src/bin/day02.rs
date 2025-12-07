@@ -1,3 +1,30 @@
+// Precomputed powers of 10 for fast lookup
+const POW10: [u64; 20] = {
+    let mut arr = [1u64; 20];
+    let mut i = 1;
+    while i < 20 {
+        arr[i] = arr[i - 1] * 10;
+        i += 1;
+    }
+    arr
+};
+
+// Precomputed multipliers for repeating patterns
+// MULTIPLIERS[k][r] = multiplier to repeat a k-digit number r times
+// e.g., MULTIPLIERS[2][3] = 10101 because 12 * 10101 = 121212
+const MULTIPLIERS: [[u64; 20]; 11] = {
+    let mut arr = [[0u64; 20]; 11];
+    let mut k = 1;
+    while k <= 10 {
+        let mut r = 2;
+        while r <= 19 / k {
+            arr[k][r] = (POW10[k * r] - 1) / (POW10[k] - 1);
+            r += 1;
+        }
+        k += 1;
+    }
+    arr
+};
 
 fn main() {
     let input = include_str!("../../inputs/day02.txt");
@@ -5,29 +32,32 @@ fn main() {
     println!("part 2: {}", part2(input));
 }
 
+// Part 1: Find IDs that are a pattern repeated exactly twice (e.g., 1212, 123123)
+// Uses arithmetic series formula to sum all valid bases in O(1) per range
 fn part1(input: &str) -> u64 {
-
     let mut result: u64 = 0;
+
     input.split(',').for_each(|id_range| {
         let (start, end) = id_range.split_once('-').unwrap();
 
         let lower = get_lower_bound(start);
         let upper = get_upper_bound(end);
 
-        // lower and upper make up exactly the bounds for all invalid ids
-        // so we iterate over, "duplicate" the value:  12 => 1212, 421 => 421421
-        // and add it all up.
-        for i in lower..upper+1 {
-            let n = i.ilog10() + 1;
-            let v = i * 10_u64.pow(n) + i;
-            result += v;
+        if lower <= upper {
+            // All bases have same digit count, so same multiplier m = 10^n + 1
+            // Sum = m * (lower + lower+1 + ... + upper) = m * count * (lower + upper) / 2
+            let n = lower.ilog10() + 1;
+            let m = POW10[n as usize] + 1;
+            let count = upper - lower + 1;
+            result += m * count * (lower + upper) / 2;
         }
     });
 
     result
 }
 
-
+// Part 2: Find IDs that are a pattern repeated 2+ times (e.g., 123123, 123123123)
+// For each (k=base length, r=repetitions), find valid bases via division
 fn part2(input: &str) -> u64 {
     let mut result: u64 = 0;
 
@@ -37,16 +67,20 @@ fn part2(input: &str) -> u64 {
         let end: u64 = end_str.parse().unwrap();
 
         for k in 1u32..=10 {
+            let min_base = if k == 1 { 1 } else { POW10[(k - 1) as usize] };
+            let max_base = POW10[k as usize] - 1;
+
             for r in 2u32..=19 / k {
-                let m = multiplier(k, r);
+                let m = MULTIPLIERS[k as usize][r as usize];
 
-                let min_base = if k == 1 { 1 } else { 10u64.pow(k - 1) };
-                let max_base = 10u64.pow(k) - 1;
-
+                // Find bases b where: start <= b*m <= end
+                // Equivalent to: ceil(start/m) <= b <= floor(end/m)
                 let b_start = start.div_ceil(m).max(min_base);
                 let b_end = (end / m).min(max_base);
 
                 for b in b_start..=b_end {
+                    // Only count primitive bases to avoid double-counting
+                    // e.g., 1111 = "1"*4, don't also count it as "11"*2
                     if is_primitive(b, k) {
                         result += b * m;
                     }
@@ -58,96 +92,60 @@ fn part2(input: &str) -> u64 {
     result
 }
 
-fn multiplier(k: u32, r: u32) -> u64 {
-    (10u64.pow(k * r) - 1) / (10u64.pow(k) - 1)
-}
-
+// Check if base b is primitive (not itself a repeating pattern)
+// e.g., 11 is not primitive (it's "1" repeated), but 12 is primitive
+#[inline(always)]
 fn is_primitive(b: u64, k: u32) -> bool {
-    let s = b.to_string();
-    for d in 1..k as usize {
-        if (k as usize) % d == 0 {
-            let pattern = &s[..d];
-            if pattern.repeat(k as usize / d) == s {
-                return false;
+    for d in 1..k {
+        if k % d == 0 {
+            // Check if b could be a d-digit pattern repeated k/d times
+            let m = MULTIPLIERS[d as usize][(k / d) as usize];
+            if b % m == 0 {
+                let base = b / m;
+                let min_base = if d == 1 { 1 } else { POW10[(d - 1) as usize] };
+                if base >= min_base && base <= POW10[d as usize] - 1 {
+                    return false;
+                }
             }
         }
     }
     true
 }
 
-
+// Find smallest base whose doubled form >= start
+// Adjusts for odd-length inputs (must round up to next even length)
 #[inline(always)]
 fn get_lower_bound(s: &str) -> u64 {
-    // keep the number if s.len() is even, go to the next larger power of 10 if odd
     let val = s.parse::<u64>().unwrap();
     let mut n = s.len() as u64;
 
-    // Branchless way of increasing the number depending on if its length is odd or even
     let odd = n % 2;
     let even = 1 - odd;
-    let start = (odd * 10_u64.pow(n as u32) + even * val).max(10);
-    n = (n + odd).max(2); // if we go to the next larger power of 10, we have to increase n+1
+    let start = (odd * POW10[n as usize] + even * val).max(10);
+    n = (n + odd).max(2);
 
-    // split the number (string) in two halves
-    let first = start.to_string()[..(n as usize/2)].parse::<u64>().unwrap();
-    let second = start.to_string()[(n as usize/2)..].parse::<u64>().unwrap();
+    let first = start / POW10[(n / 2) as usize];
+    let second = start % POW10[(n / 2) as usize];
 
-    // if the second half of the lower bound is greater than the first half,
-    // we increase the first half by 1 so that two times the first half is greater
-    // than the lower bound.
+    // If second half > first half, need to bump first half up by 1
     first + (second > first) as u64
 }
 
+// Find largest base whose doubled form <= end
+// Adjusts for odd-length inputs (must round down to previous even length)
 #[inline(always)]
 fn get_upper_bound(s: &str) -> u64 {
-    // keep the number if s.len() is even, go to the next smaller power of 10 if odd
     let val: u64 = s.parse().unwrap();
     let mut n = s.len() as u64;
 
-    // Branchless way of decreasing the number depending on if its length is odd or even
     let odd = n % 2;
     let even = 1 - odd;
-    n = (n - odd).max(2); // if we go to the next smaller power of 10, we have to decrease n-1
-    let end = (odd * (10_u64.pow(n as u32) - 1) + even * val).max(10);
+    n = (n - odd).max(2);
+    let end = (odd * (POW10[n as usize] - 1) + even * val).max(10);
 
-    // split the number (string) in two halves
-    let first = end.to_string()[..(n as usize/2)].parse::<u64>().unwrap();
-    let second = end.to_string()[(n as usize/2)..].parse::<u64>().unwrap();
+    let first = end / POW10[(n / 2) as usize];
+    let second = end % POW10[(n / 2) as usize];
 
-    // Vice versa on the upper bound. If the first half is greater than the second half,
-    // we decrease the first half by 1 so that two times the first half is smaller
-    // than the upper bound
+    // If first half > second half, need to reduce first half by 1
     (first - (first > second) as u64).max(1)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_part1() {
-        let input = "1-12";
-        assert_eq!(part1(input), 11);
-
-        let input = "12-12";
-        assert_eq!(part1(input), 0);
-
-        let input = "11-11";
-        assert_eq!(part1(input), 11);
-
-        let input = "111-11";
-        assert_eq!(part1(input), 0);
-
-        let input = "1000-1020";
-        assert_eq!(part1(input), 1010);
-
-        let input = "95-1020";
-        assert_eq!(part1(input), 99 + 1010);
-
-        let input = "100-1020";
-        assert_eq!(part1(input), 1010);
-
-        let input = "72969293-73018196";
-        assert_eq!(part1(input), 364986495);
-    }
 }

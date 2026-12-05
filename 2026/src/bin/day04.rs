@@ -2,11 +2,164 @@ use std::io::Write;
 
 const INPUT: &str = include_str!("../../inputs/day04.txt");
 
+struct Barcode {
+    colors: Vec<char>,
+    pattern_cursor: usize,
+    pattern_length: usize,
+    used_illegible_positions: Vec<usize>,
+}
+
+impl Barcode {
+    fn new() -> Self {
+        Self {
+            colors: Vec::new(),
+            pattern_cursor: 0,
+            pattern_length: 1,
+            used_illegible_positions: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, c: char) {
+        self.colors.push(c);
+        self.find_shortest_pattern(self.colors.len() - 1);
+    }
+
+    fn find_shortest_pattern(&mut self, instr_cursor: usize) {
+
+        if instr_cursor >= self.colors.len() || self.pattern_length >= self.colors.len() {
+            return; // recursion exit condition
+        }
+
+        // the two chars we're comparing
+        let instr_char = self.colors[instr_cursor];
+        let pattern_char = self.colors[self.pattern_cursor];
+
+        // CASE I: The pattern does not break if the instruction char matches the pattern
+        // or at least one of them is an illegible '?' char.
+        if instr_char == pattern_char || instr_char == '?' || pattern_char == '?' {
+
+            // if the pattern has a '?' but the instruction does not, we want to make it concrete.
+            if pattern_char == '?' && instr_char != '?' {
+                self.used_illegible_positions.push(self.pattern_cursor);
+                self.colors[self.pattern_cursor] = instr_char;
+            }
+
+            // Compute the position of the next char in the pattern
+            self.pattern_cursor = (self.pattern_cursor + 1) % self.pattern_length;
+
+            // Recursive call / next iteration
+            self.find_shortest_pattern(instr_cursor + 1);
+
+        // CASE II: The pattern does break, but we have no illegible '?' in the pattern
+        // so we must extend the pattern.
+        } else if self.used_illegible_positions.is_empty() && !self.colors[0..self.pattern_length].contains(&'?') {
+
+            // CASE II-a: There is a '?' somewhere between the pattern and the current instruction
+            // extend the pattern to include that first '?'
+            let next_illegible_position = self.colors[0..instr_cursor].iter().position(|c| *c == '?');
+            if next_illegible_position.is_some() {
+                self.pattern_length = next_illegible_position.unwrap() + 1;
+
+            // CASE II-b: There is no '?' at all, so we have to extend the pattern to include
+            // the current, mismatching instruction.
+            } else {
+                self.pattern_length = instr_cursor+1;
+            }
+
+            // New Pattern, so we start at 0 again and have to re-validate the pattern from the
+            // first instruction after the pattern.
+            self.pattern_cursor = 0;
+            self.find_shortest_pattern(self.pattern_length);
+
+        // CASE III: The pattern does break, but we have at least one illegible '?'
+        // within the pattern.
+        } else {
+            // Reset the illegible characters
+            for &pos in self.used_illegible_positions.iter() {
+                self.colors[pos] = '?'
+            }
+            self.used_illegible_positions.clear();
+
+            // store the position within the pattern that would have to match
+            // with the current instruction if we increase the pattern.
+            // Increase the pattern length until it matches.
+            let mut matching_pos: usize;
+            loop {
+                self.pattern_length += 1;
+                matching_pos = instr_cursor % (self.pattern_length);
+                if self.colors[matching_pos] == '?' || self.colors[matching_pos] == instr_char {
+                    break
+                }
+            }
+
+            // if we matched on an illegible position, make it concrete
+            if self.colors[matching_pos] == '?' {
+                self.used_illegible_positions.push(matching_pos); // keep track of what we've changed
+                self.colors[matching_pos] = instr_char;
+            }
+
+        // New Pattern, so we start at 0 again and have to re-validate the pattern from the
+        // first instruction after the pattern.
+        self.pattern_cursor = 0;
+        self.find_shortest_pattern(self.pattern_length);
+        }
+    }
+}
+
+
+fn part1() {
+
+    let mut barcode = Barcode::new();
+    let mut num_of_instructions: usize = 0;
+
+    for c in INPUT.chars() {
+        // Reset on each new barcode
+        if c == '\n' || c == ' ' {
+            num_of_instructions += barcode.pattern_length;
+            barcode = Barcode::new();
+            continue;
+        }
+        barcode.push(c);
+    }
+
+    println!("Part 1: {} instructions", num_of_instructions);
+}
+
+
+fn part2() {
+
+    let mut barcode = Barcode::new();
+    // Don't reset but skip the new line chars
+    for c in INPUT.chars() {
+        if c == '\n' || c == ' ' {
+            continue;
+        }
+        barcode.push(c);
+    }
+
+    println!("Part 2: {} instructions", barcode.pattern_length);
+}
+
 fn main() {
-    //part1();
+    part1();
     part2();
 }
 
+/**
+Helper function to visualize the current state
+```text
+ [     v     ]
+['r', 'g', 'b', 'r', 'g', 'b', 'b', 'g']
+                                     ^
+```
+The first row shows the current pattern `[ ]` and an "iterator" `v` that keeps
+track of where we are inside the pattern.
+
+Second row shows the current `barcode`.
+
+Third row has another "iterator" `^` that keeps track of what instruction we're at.
+
+*/
 fn print_state(v: &[char], lo: usize, hi: usize, cur: usize, caret: usize) {
     let n = v.len();
     // column of the character of element i; None if i is beyond one-past-the-end
@@ -32,188 +185,4 @@ fn print_state(v: &[char], lo: usize, hi: usize, cur: usize, caret: usize) {
 
     let mut out = std::io::stdout().lock();
     let _ = writeln!(out, "{}\n{:?}\n{}", top.trim_end(), v, bottom);
-}
-
-fn check_pattern(
-    barcode: &mut [char],
-    instr_cursor: usize,
-    pattern_cursor: &mut usize,
-    pattern_length: &mut usize,
-    used_illegible_positions: &mut Vec<usize>
-) {
-
-    //println!("We're checking");
-    let mut tmp = String::new();
-    //let _ = std::io::stdin().read_line(&mut tmp);
-    if instr_cursor >= barcode.len() || pattern_length >= &mut barcode.len() {
-        //println!("Can't go any deeper");
-        return;
-    }
-
-    //print_state(&barcode, 0, *pattern_length, *pattern_cursor, instr_cursor);
-
-    let instr_char = barcode[instr_cursor];
-    let pattern_char = barcode[*pattern_cursor];
-
-    //println!("Comparing pattern {} with instr {}", pattern_char, instr_char);
-
-    if instr_char == pattern_char || instr_char == '?' || pattern_char == '?' {
-
-        if pattern_char == '?' {
-            used_illegible_positions.push(*pattern_cursor);
-            barcode[*pattern_cursor] = instr_char;
-            //println!("illegible match (pattern is illegible)");
-        } else if instr_char == '?' {
-            //println!("illegible match (instruction is illegible)");
-        } else {
-            //println!("Direct match");
-        }
-
-        // pattern intact
-        *pattern_cursor = (*pattern_cursor + 1) % *pattern_length;
-        let next_instr_cursor = instr_cursor + 1;
-        //println!("Adjusting cursors: pat_cur {} and instr_cur {}", pattern_cursor, next_instr_cursor);
-        if next_instr_cursor >= barcode.len() {
-            return;
-        }
-        check_pattern(barcode, next_instr_cursor, pattern_cursor, pattern_length, used_illegible_positions);
-    } else {
-        // pattern broken
-        if used_illegible_positions.is_empty() && !barcode[0..*pattern_length].contains(&'?') {
-            let z = barcode[0..*pattern_length].to_vec();
-            //println!("LOL {:?}", z);
-            //println!("No illegible positions to try >>> fast forward");
-            let next_illegible_position = barcode[0..instr_cursor].iter().position(|c| *c == '?');
-            if next_illegible_position.is_some() {
-                *pattern_length = next_illegible_position.unwrap() + 1;
-                //println!("  widened pattern to next illegible position {}", *pattern_length);
-            } else {
-                *pattern_length = instr_cursor+1;
-                //println!("  to next instruction at position {}", *pattern_length);
-            }
-        } else {
-            //println!("Pattern is broken, increasing pattern length and resetting illegible positions");
-            // new pattern length so we have to recalculate from there
-            for &pos in used_illegible_positions.iter() {
-                barcode[pos] = '?'
-            }
-            used_illegible_positions.clear();
-
-
-            // extend pattern until the instr can be or is represented in the pattern
-            let mut x: usize;
-
-            loop {
-                *pattern_length += 1;
-                x = instr_cursor % (*pattern_length);
-                //println!("in loop: x = {} => instr_cur {} modulo pat_len = {}, does instr {} match '?' or {} ?", x, instr_cursor, *pattern_length-1, barcode[x], instr_char);
-                if barcode[x] == '?' || barcode[x] == instr_char {
-                    //println!("yes");
-                    break
-                }
-            }
-
-            // if it's a question mark, we replace it with the instruction
-            if barcode[x] == '?' {
-                //println!("illegible match, replacing the '?' at pos {}", x);
-                used_illegible_positions.push(x); // keep track of what we've changed
-                barcode[x] = instr_char;
-            }
-
-            //println!("Re-Checking with pattern len {}, and first instr at {}", *pattern_length, *pattern_length);
-        }
-
-        *pattern_cursor = 0;
-
-        check_pattern(barcode,
-                      *pattern_length, // check from the first non-pattern instruction
-                      pattern_cursor,
-                      pattern_length,
-                      used_illegible_positions);
-    }
-
-}
-
-
-fn part1() {
-
-    let mut num_of_instructions: usize = 0;
-
-    let mut barcode: Vec<char> = Vec::new();
-    let mut used_illegible_positions: Vec<usize> = Vec::new();
-    let mut instr_cursor: usize = 0;
-    let mut pattern_cursor: usize = 0;
-    let mut pattern_length: usize = 1;
-
-    INPUT.chars().for_each(|c| {
-        // reset on new line
-        if c == '\n' || c == ' ' {
-            num_of_instructions += pattern_length;
-            barcode.clear();
-            used_illegible_positions.clear();
-            instr_cursor = 0;
-            pattern_cursor = 0;
-            pattern_length = 1;
-            return;
-        }
-
-        barcode.push(c);
-        // println!("\n=== reading {} at pos {} ===", c, instr_cursor);
-        // println!("=== current pattern ===");
-        // println!("{:?}", &barcode[0..pattern_length]);
-        // println!();
-
-        check_pattern(
-            &mut barcode,
-            instr_cursor,
-            &mut pattern_cursor,
-            &mut pattern_length,
-            &mut used_illegible_positions,
-        );
-
-        instr_cursor += 1;
-    });
-
-
-    println!("Part 1: {} instructions", num_of_instructions);
-}
-
-
-
-
-
-fn part2() {
-    let mut num_of_instructions: usize = 0;
-
-    let mut barcode: Vec<char> = Vec::new();
-    let mut used_illegible_positions: Vec<usize> = Vec::new();
-    let mut instr_cursor: usize = 0;
-    let mut pattern_cursor: usize = 0;
-    let mut pattern_length: usize = 1;
-
-    INPUT.chars().for_each(|c| {
-        // reset on new line
-        if c == '\n' || c == ' ' {
-            return
-        }
-
-        barcode.push(c);
-        // println!("\n=== reading {} at pos {} ===", c, instr_cursor);
-        // println!("=== current pattern ===");
-        // println!("{:?}", &barcode[0..pattern_length]);
-        // println!();
-
-        check_pattern(
-            &mut barcode,
-            instr_cursor,
-            &mut pattern_cursor,
-            &mut pattern_length,
-            &mut used_illegible_positions,
-        );
-
-        instr_cursor += 1;
-    });
-
-
-    println!("Part 2: {} instructions", pattern_length);
 }

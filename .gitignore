@@ -235,3 +235,9 @@ $RECYCLE.BIN/
 *.lnk
 
 # End of https://www.toptal.com/developers/gitignore/api/visualstudiocode,intellij,macos,windows,linux
+
+### Advent of Code ###
+# Puzzle inputs stay local and are not published
+input.txt
+lina.txt
+inputs/

@@ -239,5 +239,4 @@ $RECYCLE.BIN/
 ### Advent of Code ###
 # Puzzle inputs stay local and are not published
 input.txt
-lina.txt
 inputs/

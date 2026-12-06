@@ -1,13 +1,10 @@
 use std::collections::HashSet;
 use indexmap::IndexSet;
-use std::time::{Instant};
 
 fn main() {
     const INPUT: &str = include_str!("../../inputs/day05.txt");
-    //println!("\nPart 1: {}", part1(INPUT));
-    println!("Part 2: {}", part2(INPUT, false));
-    println!("Part 2: {}", part2(INPUT, true));
-
+    println!("\nPart 1: {}", part1(INPUT));
+    println!("Part 2: {}", part2(INPUT));
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -81,12 +78,12 @@ impl FancyMicrowave {
     }
 }
 
+/// Naive approach of just pressing all combinations of buttons...
 fn part1(input: &str) -> usize {
 
     let microwave = FancyMicrowave::new(input);
     let mut result_set: HashSet<usize> = HashSet::new();
 
-    // naive approach of just pressing all combinations of buttons...
     for start_value in microwave.starters {
         result_set.insert(start_value);
         for second_button in &microwave.buttons {
@@ -102,62 +99,29 @@ fn part1(input: &str) -> usize {
     result
 }
 
-fn part2(input: &str, optimized: bool) -> usize {
+/// `IndexSet` keeps the insertion order. We iterate over the set of found numbers,
+/// adding newly computed numbers at the end until we do not find any new numbers.
+fn part2(input: &str) -> usize {
 
     let microwave = FancyMicrowave::new(input);
-    let mut found_numbers: IndexSet<usize> = IndexSet::new(); // insertion order
-    let mut first_new_number_idx: usize = 0;
+    let mut found_numbers: IndexSet<usize> = IndexSet::new();
+    let mut result: usize = 0;
 
     found_numbers.insert(0);
 
-    if optimized {
-        println!("== OPTIMIZED ==")
-    } else {
-        println!("== NOT OPTIMIZED ==")
-    }
-    // we apply all buttons on all new numbers.
-    let mut found_new_number: bool;
-    let total_start = Instant::now();
-    loop {
-        //let iter_start = Instant::now();
-        found_new_number = false;
-        let result_set_length = found_numbers.len();
+    let mut i: usize = 0;
+    while i < found_numbers.len() {
+        let number = found_numbers[i];
+        for button in &microwave.buttons {
+            let new_number = button.press(number);
 
-        // We actually only need to press the buttons on any "new" number.
-        if !optimized {
-            first_new_number_idx = 0
-        }
-
-        // index based so we can alter the result set during the iteration.
-        for i in first_new_number_idx..result_set_length {
-            let number = found_numbers[i];
-
-            // try every button on the number
-            for button in &microwave.buttons {
-                let new_number = button.press(number);
-
-                // display too smol
-                if new_number > 9999 {
-                    continue;
-                }
-
-                // if we found the first new number, remember the index and update exit condition
-                let success = found_numbers.insert(button.press(number));
-                if success && !found_new_number {
-                    first_new_number_idx = i;
-                    found_new_number = true
-                }
+            // second condition never computes if first is false
+            if new_number < 10_000 && found_numbers.insert(new_number) {
+                    result += new_number;
             }
         }
-        //let iter_duration = iter_start.elapsed();
-        //println!("iteration took {:.5}s", iter_duration.as_secs_f64());
-        if !found_new_number {
-            break;
-        }
+        i += 1;
     }
-    let total_duration = total_start.elapsed();
-    println!("Took {:.5}s", total_duration.as_secs_f64());
-    let result: usize = found_numbers.iter().sum();
     result
 }
 

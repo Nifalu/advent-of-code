@@ -14,3 +14,4 @@ debug = false
 [dependencies]
 regex = "1.13.2"
 indexmap = "2.14.2"
+arrayvec = "0.7.9"
